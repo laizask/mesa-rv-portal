@@ -7,9 +7,11 @@ declare global {
 
 export function getPool(): Pool {
   if (!global.__pgPool) {
-    const useSsl = process.env.DATABASE_SSL !== 'false';
+    const connStr = process.env.LIBRA_SUPABASE_DATABASE_URL || process.env.DATABASE_URL || '';
+    const isSupabase = connStr.includes('supabase.com') || connStr.includes('supabase.co');
+    const useSsl = isSupabase || process.env.DATABASE_SSL === 'true';
     global.__pgPool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: connStr,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
       max: 5,
     });
