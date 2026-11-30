@@ -1,0 +1,329 @@
+{
+  "name": "Mesa RV - Coletor Futuros (Dropbox+BTG -> Postgres)",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "sync-futuros-mesa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f2000001-0000-4000-8000-000000000001",
+      "name": "Webhook Sync Futuros",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        200,
+        200
+      ],
+      "webhookId": "sync-futuros-mesa"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "download",
+        "path": "/Libra Mesa/Controle assessoria/Laiza Barbosa/Vencimentos.xlsx"
+      },
+      "id": "f2000001-0000-4000-8000-000000000002",
+      "name": "Download a file",
+      "type": "n8n-nodes-base.dropbox",
+      "typeVersion": 1,
+      "position": [
+        420,
+        200
+      ],
+      "credentials": {
+        "dropboxOAuth2Api": {
+          "id": "sLqy2uDevBdnx9Kh",
+          "name": "Dropbox account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "id": "f2000001-0000-4000-8000-000000000003",
+      "name": "Extract from File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        620,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "download",
+        "path": "/Libra Mesa/Controle assessoria/Fabio Lucas Valdoski/Python/libra/chaves.py"
+      },
+      "id": "f2000001-0000-4000-8000-000000000004",
+      "name": "Download Chaves",
+      "type": "n8n-nodes-base.dropbox",
+      "typeVersion": 1,
+      "position": [
+        820,
+        200
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "dropboxOAuth2Api": {
+          "id": "sLqy2uDevBdnx9Kh",
+          "name": "Dropbox account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "id": "f2000001-0000-4000-8000-000000000005",
+      "name": "Extract Chaves",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nlet texto = '';\nif (item && item.json && typeof item.json.data === 'string') texto = item.json.data;\nelse if (item && item.binary && item.binary.data && item.binary.data.data) texto = Buffer.from(item.binary.data.data, 'base64').toString('utf-8');\nlet token = '';\nconst mVar = texto.match(/\\btoken(?:_jwt)?\\s*=\\s*['\"]([^'\"]+)['\"]/i);\nif (mVar && mVar[1]) token = mVar[1].trim();\nelse { const mJwt = texto.match(/(?:Bearer\\s+)?eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/); if (mJwt) token = mJwt[0].trim(); }\nreturn [{ json: { token_jwt: token } }];"
+      },
+      "id": "f2000001-0000-4000-8000-000000000006",
+      "name": "Extrair Token JWT",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://access.btgpactualdigital.com/renda-variavel/dashboard/api/custody/download",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "account"
+            },
+            {
+              "name": "side"
+            },
+            {
+              "name": "quantityMin"
+            },
+            {
+              "name": "quantityMax"
+            },
+            {
+              "name": "pageIndex"
+            },
+            {
+              "name": "pageSize"
+            },
+            {
+              "name": "symbol"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json, text/plain, */*"
+            },
+            {
+              "name": "authorization",
+              "value": "={{ $json.token_jwt }}"
+            },
+            {
+              "name": "app_origin",
+              "value": "admin"
+            },
+            {
+              "name": "Referer",
+              "value": "https://access.btgpactualdigital.com/renda-variavel/dashboard/position/custody"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "f2000001-0000-4000-8000-000000000007",
+      "name": "API Custodia BTG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function escSql(val) {\n    return String(val === undefined || val === null ? '' : val).replace(/'/g, \"''\");\n}\nfunction parseCSV(texto) {\n    if (!texto || typeof texto !== 'string') return [];\n    const linhas = texto.split(/\\r?\\n/).filter(l => l.trim().length > 0);\n    if (linhas.length < 2) return [];\n    function splitCSVLine(line) {\n        const result = [];\n        let cur = '';\n        let inQuotes = false;\n        for (let i = 0; i < line.length; i++) {\n            const ch = line[i];\n            if (ch === '\"') inQuotes = !inQuotes;\n            else if (ch === ',' && !inQuotes) { result.push(cur.trim()); cur = ''; }\n            else cur += ch;\n        }\n        result.push(cur.trim());\n        return result;\n    }\n    const cabecalho = splitCSVLine(linhas[0]);\n    if (!cabecalho.some(c => c.toLowerCase().includes('conta') || c.toLowerCase().includes('ativo'))) return [];\n    const registros = [];\n    for (let i = 1; i < linhas.length; i++) {\n        const vals = splitCSVLine(linhas[i]);\n        if (vals.length < 3) continue;\n        const obj = {};\n        cabecalho.forEach((col, idx) => { obj[col] = vals[idx] !== undefined ? vals[idx] : ''; });\n        registros.push(obj);\n    }\n    return registros;\n}\n\nlet sqlParts = [\n    'CREATE TABLE IF NOT EXISTS \"MesaRV\".vencimentos_datas (ativo TEXT PRIMARY KEY, vencimento TEXT);',\n    'CREATE TABLE IF NOT EXISTS \"MesaRV\".custodia_futuros_btg (conta TEXT, cliente TEXT, ativo TEXT, quantidade INTEGER, atualizado_em TEXT, vencimento TEXT, assessor TEXT, squad TEXT, acao TEXT DEFAULT \\'aguardando\\', observacao TEXT DEFAULT \\'\\');',\n    'ALTER TABLE \"MesaRV\".custodia_futuros_btg ADD COLUMN IF NOT EXISTS vencimento TEXT;',\n    'ALTER TABLE \"MesaRV\".custodia_futuros_btg ADD COLUMN IF NOT EXISTS assessor TEXT;',\n    'ALTER TABLE \"MesaRV\".custodia_futuros_btg ADD COLUMN IF NOT EXISTS squad TEXT;',\n    'ALTER TABLE \"MesaRV\".custodia_futuros_btg ADD COLUMN IF NOT EXISTS acao TEXT DEFAULT \\'aguardando\\';',\n    'ALTER TABLE \"MesaRV\".custodia_futuros_btg ADD COLUMN IF NOT EXISTS observacao TEXT DEFAULT \\'\\';'\n];\n\nlet vencItems = [];\ntry { vencItems = $('Extract from File').all(); } catch (e) {}\nconst vencValues = [];\nconst vistos = new Set();\nvencItems.forEach(item => {\n    const j = item.json;\n    const at = String(j.Ativo || j.ativo || '').trim().toUpperCase();\n    const ve = String(j.Vencimento || j.vencimento || '').trim();\n    if (at && ve && !vistos.has(at)) {\n        vistos.add(at);\n        vencValues.push(\"('\" + escSql(at) + \"', '\" + escSql(ve) + \"')\");\n    }\n});\nif (vencValues.length > 0) {\n    sqlParts.push('TRUNCATE TABLE \"MesaRV\".vencimentos_datas;');\n    sqlParts.push('INSERT INTO \"MesaRV\".vencimentos_datas (ativo, vencimento) VALUES ' + vencValues.join(', ') + ';');\n}\n\nlet csvRows = [];\ntry {\n    const apiItem = $('API Custodia BTG').first();\n    let csvText = '';\n    if (apiItem && apiItem.json && typeof apiItem.json.data === 'string') csvText = apiItem.json.data;\n    else if (apiItem && apiItem.binary && apiItem.binary.data && apiItem.binary.data.data) {\n        csvText = Buffer.from(apiItem.binary.data.data, 'base64').toString('latin1');\n    }\n    csvRows = parseCSV(csvText);\n} catch (e) {}\n\nconst agora = new Date(new Date().getTime() - 3 * 3600 * 1000);\nconst horaStr = String(agora.getUTCHours()).padStart(2, '0') + ':' + String(agora.getUTCMinutes()).padStart(2, '0');\nconst labelHora = 'Atualizado às ' + horaStr;\n\nconst prefixosFuturos = ['GLD', 'BIT', 'WIN', 'WDO', 'DOL', 'WSP', 'CCM'];\nconst custValues = [];\ncsvRows.forEach(c => {\n    const ativoRaw = String(c.Ativo || c.ativo || c.ATIVO || '').trim().toUpperCase();\n    if (!ativoRaw) return;\n    const prefixo = ativoRaw.substring(0, 3);\n    if (!prefixosFuturos.includes(prefixo)) return;\n    if (ativoRaw.endsWith('11') || ativoRaw.endsWith('39')) return;\n    const conta = String(c.Conta || c.conta || c.CONTA || 'N/A').trim().replace(/\\.0$/, '').replace(/^0+/, '');\n    const cliente = String(c.Cliente || c.cliente || c.CLIENTE || 'Cliente não identificado').trim();\n    const qtdVal = c.Quantidade !== undefined ? c.Quantidade : (c.quantidade !== undefined ? c.quantidade : c.QTD);\n    const qtd = parseInt(parseFloat(String(qtdVal || '0').replace(',', '.')), 10);\n    const qtdFinal = isNaN(qtd) ? 0 : qtd;\n    custValues.push(\"('\" + escSql(conta) + \"', '\" + escSql(cliente) + \"', '\" + escSql(ativoRaw) + \"', \" + qtdFinal + \", '\" + escSql(labelHora) + \"')\");\n});\n\nif (custValues.length > 0) {\n    sqlParts.push('CREATE TEMP TABLE tmp_notas_futuros AS SELECT conta, ativo, acao, observacao FROM \"MesaRV\".custodia_futuros_btg;');\n    sqlParts.push('TRUNCATE TABLE \"MesaRV\".custodia_futuros_btg;');\n    sqlParts.push(\n        'WITH novos AS (SELECT * FROM (VALUES ' + custValues.join(', ') + ') AS t(conta, cliente, ativo, quantidade, atualizado_em)) ' +\n        'INSERT INTO \"MesaRV\".custodia_futuros_btg (conta, cliente, ativo, quantidade, atualizado_em, vencimento, assessor, squad, acao, observacao) ' +\n        'SELECT n.conta, n.cliente, n.ativo, n.quantidade, n.atualizado_em, ' +\n        'COALESCE(vd.vencimento, \\'\\'), ' +\n        'COALESCE(cli.\"Nome_Assessor\", \\'Não vinculado\\'), ' +\n        'COALESCE(sq.squad, \\'Geral\\'), ' +\n        'COALESCE(NULLIF(tn.acao, \\'\\'), \\'aguardando\\'), ' +\n        'COALESCE(tn.observacao, \\'\\') ' +\n        'FROM novos n ' +\n        'LEFT JOIN tmp_notas_futuros tn ON n.conta = tn.conta AND n.ativo = tn.ativo ' +\n        'LEFT JOIN \"MesaRV\".vencimentos_datas vd ON n.ativo = vd.ativo ' +\n        'LEFT JOIN \"MesaRV\".\"Clientes_DB\" cli ON n.conta = cli.\"Conta\"::text ' +\n        'LEFT JOIN \"MesaRV\".clientes_mesa_oficial sq ON n.conta = sq.conta::text;'\n    );\n    sqlParts.push('DROP TABLE IF EXISTS tmp_notas_futuros;');\n}\n\nreturn [{ json: { query_sync: sqlParts.join('\\n'), count: custValues.length, updated_at: labelHora } }];"
+      },
+      "id": "f2000001-0000-4000-8000-000000000008",
+      "name": "Preparar Cache SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.query_sync }}",
+        "options": {}
+      },
+      "id": "f2000001-0000-4000-8000-000000000009",
+      "name": "Salvar Cache BTG",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1820,
+        200
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "dawMNTFU6ymwUkRH",
+          "name": "Postgres account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, count: $('Preparar Cache SQL').first().json.count, updated_at: $('Preparar Cache SQL').first().json.updated_at } }}",
+        "options": {}
+      },
+      "id": "f2000001-0000-4000-8000-000000000010",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2020,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Sync Futuros": {
+      "main": [
+        [
+          {
+            "node": "Download a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download a file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Download Chaves",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Chaves": {
+      "main": [
+        [
+          {
+            "node": "Extract Chaves",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Chaves": {
+      "main": [
+        [
+          {
+            "node": "Extrair Token JWT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair Token JWT": {
+      "main": [
+        [
+          {
+            "node": "API Custodia BTG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Custodia BTG": {
+      "main": [
+        [
+          {
+            "node": "Preparar Cache SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Cache SQL": {
+      "main": [
+        [
+          {
+            "node": "Salvar Cache BTG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar Cache BTG": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

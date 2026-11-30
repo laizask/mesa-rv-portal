@@ -1,0 +1,246 @@
+{
+  "name": "Mesa RV - Coletor Opcoes (Dropbox -> Postgres)",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "sync-opcoes-mesa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c3000001-0000-4000-8000-000000000001",
+      "name": "Webhook Sync Opcoes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        120
+      ],
+      "webhookId": "sync-opcoes-mesa"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "c3000001-0000-4000-8000-000000000002",
+      "name": "Schedule (15 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "download",
+        "path": "/Libra Mesa/BTG/01. Exposição (Data Base RV).xlsm"
+      },
+      "id": "c3000001-0000-4000-8000-000000000003",
+      "name": "Baixar Planilha RV",
+      "type": "n8n-nodes-base.dropbox",
+      "typeVersion": 1,
+      "position": [
+        500,
+        220
+      ],
+      "credentials": {
+        "dropboxOAuth2Api": {
+          "id": "sLqy2uDevBdnx9Kh",
+          "name": "Dropbox account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "sheetName": "Custódias"
+        }
+      },
+      "id": "c3000001-0000-4000-8000-000000000004",
+      "name": "Ler Aba Custodias",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nfunction parseExcelDate(val) {\n  if (!val) return '';\n  if (typeof val === 'number' || (!isNaN(val) && !val.toString().includes('-') && !val.toString().includes('/'))) {\n    const excelEpoch = new Date(1899, 11, 30);\n    const dateObj = new Date(excelEpoch.getTime() + Number(val) * 86400000);\n    return dateObj.toISOString().split('T')[0];\n  }\n  const str = val.toString().trim();\n  if (/^\\d{2}[\\/\\-]\\d{2}[\\/\\-]\\d{4}$/.test(str)) {\n    const parts = str.split(/[\\/\\-]/);\n    return parts[2] + '-' + parts[1] + '-' + parts[0];\n  }\n  return str.split('T')[0];\n}\nfunction formatDateBR(dateStr) {\n  if (!dateStr) return '';\n  const parts = dateStr.split('-');\n  return parts.length === 3 ? (parts[2] + '/' + parts[1] + '/' + parts[0]) : dateStr;\n}\nfunction parseMoneyness(val) {\n  if (val === null || val === undefined || val === '') return null;\n  let num = parseFloat(val.toString().trim().replace('%', '').replace(',', '.'));\n  if (isNaN(num)) return null;\n  if (Math.abs(num) > 0 && Math.abs(num) <= 1) num = num * 100;\n  return num;\n}\nfunction getCol(row, name) {\n  for (const key in row) if (key && key.trim().toLowerCase() === name.toLowerCase()) return row[key];\n  return undefined;\n}\n\nconst opcoes = [];\nfor (const item of items) {\n  const row = item.json || {};\n  const conta = getCol(row, 'Conta');\n  const ativo = getCol(row, 'Ativo');\n  if (!conta || !ativo) continue;\n  const contaStr = conta.toString().trim();\n  const cl = contaStr.toLowerCase();\n  if (cl.includes('rótulos') || cl.includes('tudo') || cl.includes('conta') || cl.includes('soma')) continue;\n  const mesaVal = getCol(row, 'Mesa');\n  if (!mesaVal || mesaVal.toString().trim().toLowerCase() !== 'mesa') continue;\n  const tipoVal = getCol(row, 'Tipo');\n  const tipoStr = tipoVal ? tipoVal.toString().trim() : '';\n  const tl = tipoStr.toLowerCase();\n  if (!tl.includes('call') && !tl.includes('put')) continue;\n\n  const cliente = (getCol(row, 'Cliente') || '').toString().trim();\n  const quantidade = getCol(row, 'Quantidade');\n  const aai = (getCol(row, 'AAI') || '').toString().trim();\n  const squad = (getCol(row, 'Squad') || 'Geral').toString().trim();\n  const vencIso = parseExcelDate(getCol(row, 'Vencimento'));\n  const mNum = parseMoneyness(getCol(row, 'Moneyness'));\n\n  opcoes.push({\n    conta: contaStr,\n    cliente: cliente || '—',\n    ativo: ativo.toString().trim().toUpperCase(),\n    quantidade: quantidade !== undefined && quantidade !== null ? Number(quantidade) : 0,\n    aai: aai || 'Sem AAI',\n    tipo: tipoStr,\n    moneyness: mNum !== null ? (mNum.toFixed(2) + '%') : '',\n    moneynessNum: mNum,\n    vencimento: formatDateBR(vencIso) || '—',\n    vencIso: vencIso || '9999-12-31',\n    squad: squad || 'Geral'\n  });\n}\n\nopcoes.sort((a, b) => {\n  if (a.vencIso !== b.vencIso) return a.vencIso.localeCompare(b.vencIso);\n  return (a.moneynessNum ?? 999999) - (b.moneynessNum ?? 999999);\n});\n\nconst updated_at = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });\nconst dados_json = JSON.stringify(opcoes).replace(/'/g, \"''\");\nlet veioDoWebhook = false;\ntry { veioDoWebhook = $('Webhook Sync Opcoes').all().length > 0; } catch (e) { veioDoWebhook = false; }\n\nreturn [{ json: { dados_json, updated_at, count: opcoes.length, veioDoWebhook } }];"
+      },
+      "id": "c3000001-0000-4000-8000-000000000005",
+      "name": "Processa Opcoes JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS \"MesaRV\".opcoes_mesa_cache (\n  id INTEGER PRIMARY KEY,\n  dados_json TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\nINSERT INTO \"MesaRV\".opcoes_mesa_cache (id, dados_json, updated_at)\nVALUES (1, '{{ $json.dados_json }}', '{{ $json.updated_at }}')\nON CONFLICT (id) DO UPDATE SET\n  dados_json = EXCLUDED.dados_json,\n  updated_at = EXCLUDED.updated_at;",
+        "options": {}
+      },
+      "id": "c3000001-0000-4000-8000-000000000006",
+      "name": "Salvar Opcoes Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1160,
+        220
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "dawMNTFU6ymwUkRH",
+          "name": "Postgres account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "o1",
+              "leftValue": "={{ $('Processa Opcoes JSON').first().json.veioDoWebhook ? '1' : '0' }}",
+              "rightValue": "1",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3000001-0000-4000-8000-000000000007",
+      "name": "Veio do Webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1380,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, count: $('Processa Opcoes JSON').first().json.count, updated_at: $('Processa Opcoes JSON').first().json.updated_at } }}",
+        "options": {}
+      },
+      "id": "c3000001-0000-4000-8000-000000000008",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1600,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Sync Opcoes": {
+      "main": [
+        [
+          {
+            "node": "Baixar Planilha RV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule (15 min)": {
+      "main": [
+        [
+          {
+            "node": "Baixar Planilha RV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar Planilha RV": {
+      "main": [
+        [
+          {
+            "node": "Ler Aba Custodias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Aba Custodias": {
+      "main": [
+        [
+          {
+            "node": "Processa Opcoes JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processa Opcoes JSON": {
+      "main": [
+        [
+          {
+            "node": "Salvar Opcoes Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar Opcoes Postgres": {
+      "main": [
+        [
+          {
+            "node": "Veio do Webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Veio do Webhook?": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

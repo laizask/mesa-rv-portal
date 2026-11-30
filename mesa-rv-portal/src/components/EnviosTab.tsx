@@ -1,0 +1,576 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EnvioItem } from '@/lib/types';
+import { parseCorpoEmail } from '@/lib/boletaFormatter';
+
+const TAG_STYLES: Record<string, { bg: string; txt: string; bdr: string; dot: string }> = {
+  'aguardar outra execução': { bg: '#ecfeff', txt: '#0e7490', bdr: '#a5f3fc', dot: '#2b7a8c' },
+  'ajustar correta': { bg: '#fdf2f8', txt: '#be185d', bdr: '#fbcfe8', dot: '#ec4899' },
+  'entrada completa': { bg: '#f7fee7', txt: '#4d7c0f', bdr: '#d9f99d', dot: '#65a30d' },
+  'enviado a mesa': { bg: '#fefce8', txt: '#a16207', bdr: '#fef08a', dot: '#facc15' },
+  'enviado à mesa': { bg: '#fefce8', txt: '#a16207', bdr: '#fef08a', dot: '#facc15' },
+  'envio próximo pregão': { bg: '#f5f5f5', txt: '#404040', bdr: '#d4d4d4', dot: '#737373' },
+  'erro operacional': { bg: '#fef2f2', txt: '#b91c1c', bdr: '#fecaca', dot: '#dc2626' },
+  'estoque de ordem': { bg: '#f0fdfa', txt: '#0f766e', bdr: '#99f6e4', dot: '#2dd4bf' },
+  estruturadas: { bg: '#fff1f2', txt: '#881337', bdr: '#fecdd3', dot: '#9f1239' },
+  'exec leilão': { bg: '#eff6ff', txt: '#1d4ed8', bdr: '#bfdbfe', dot: '#3b82f6' },
+  executada: { bg: '#ecfdf5', txt: '#047857', bdr: '#a7f3d0', dot: '#22c55e' },
+  'executado parcial': { bg: '#f0fdf4', txt: '#14532d', bdr: '#bbf7d0', dot: '#15803d' },
+  'outro operador direcionou': { bg: '#fff7ed', txt: '#c2410c', bdr: '#fed7aa', dot: '#ea580c' },
+  'prorrogação de vencimento': { bg: '#f5f5f4', txt: '#57534e', bdr: '#e7e5e4', dot: '#a8a29e' },
+  vencida: { bg: '#fff1f2', txt: '#be123c', bdr: '#fecdd3', dot: '#e11d48' },
+  verificação: { bg: '#f5f3ff', txt: '#6d28d9', bdr: '#ddd6fe', dot: '#a78bfa' },
+};
+
+const diaSP = (dt: Date) => dt.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+
+export default function EnviosTab() {
+  const [items, setItems] = useState<EnvioItem[]>([]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const [q, setQ] = useState('');
+  const [fPeriodo, setFPeriodo] = useState('ALL');
+  const [dIni, setDIni] = useState('2026-11-09');
+  const [dFim, setDFim] = useState(() => diaSP(new Date()));
+  const [selectedAss, setSelectedAss] = useState<string[]>([]);
+  const [assOpen, setAssOpen] = useState(false);
+  const [assSearch, setAssSearch] = useState('');
+  const [grupoFiltro, setGrupoFiltro] = useState('ALL');
+  const [soAtraso2h, setSoAtraso2h] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  const assRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const hojeStr = diaSP(new Date());
+    const ontemStr = diaSP(new Date(Date.now() - 86400000));
+    try {
+      const raw = localStorage.getItem('mesa_envios_filtros_v2');
+      if (raw) {
+        const st = JSON.parse(raw);
+        if (typeof st.q === 'string') setQ(st.q);
+        if (st.fPeriodo) {
+          setFPeriodo(st.fPeriodo);
+          if (st.fPeriodo === 'HOJE') {
+            setDIni(hojeStr);
+            setDFim(hojeStr);
+          } else if (st.fPeriodo === 'ONTEM_HOJE') {
+            setDIni(ontemStr);
+            setDFim(hojeStr);
+          } else if (st.fPeriodo === 'CUSTOM') {
+            if (st.dIni) setDIni(st.dIni);
+            if (st.dFim) setDFim(st.dFim);
+          }
+        }
+        if (Array.isArray(st.assessores)) setSelectedAss(st.assessores);
+        if (typeof st.grupoFiltro === 'string') setGrupoFiltro(st.grupoFiltro);
+        if (typeof st.soAtraso2h === 'boolean') setSoAtraso2h(st.soAtraso2h);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(
+        'mesa_envios_filtros_v2',
+        JSON.stringify({ q, fPeriodo, dIni, dFim, assessores: selectedAss, grupoFiltro, soAtraso2h })
+      );
+    } catch {
+      // ignore
+    }
+  }, [hydrated, q, fPeriodo, dIni, dFim, selectedAss, grupoFiltro, soAtraso2h]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (assRef.current && !assRef.current.contains(e.target as Node)) setAssOpen(false);
+    };
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
+  }, []);
+
+  async function carregar() {
+    setLoading(true);
+    setErro(null);
+    try {
+      const res = await fetch('/api/envios', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro ao carregar envios');
+      setItems(Array.isArray(data.items) ? data.items : []);
+      setUpdatedAt(data.updatedAt || null);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao carregar');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function sincronizar() {
+    setSyncing(true);
+    setErro(null);
+    try {
+      const res = await fetch('/api/envios', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro ao sincronizar Outlook');
+      setItems(Array.isArray(data.items) ? data.items : []);
+      setUpdatedAt(data.updatedAt || null);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao sincronizar');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  useEffect(() => {
+    carregar();
+  }, []);
+
+  const assessores = useMemo(() => {
+    const s = new Set<string>();
+    items.forEach((d) => {
+      if (Array.isArray(d.assessores_individuais) && d.assessores_individuais.length > 0) {
+        d.assessores_individuais.forEach((a) => s.add(a));
+      } else if (d.nome_assessor) {
+        s.add(d.nome_assessor);
+      }
+    });
+    return [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [items]);
+
+  const base = useMemo(() => {
+    const qLow = q.toLowerCase().trim();
+    const selSet = new Set(selectedAss);
+    return items.filter((d) => {
+      if ((dIni || dFim) && d.data_iso) {
+        const dStr = diaSP(new Date(d.data_iso));
+        if (dIni && dStr < dIni) return false;
+        if (dFim && dStr > dFim) return false;
+      }
+      if (selSet.size > 0) {
+        const matchIndiv =
+          Array.isArray(d.assessores_individuais) && d.assessores_individuais.some((a) => selSet.has(a));
+        if (!matchIndiv && !selSet.has(d.nome_assessor)) return false;
+      }
+      if (soAtraso2h) {
+        const idadeMs = d.data_iso ? Date.now() - new Date(d.data_iso).getTime() : 0;
+        if (d.tags.length > 0 || idadeMs < 7200000) return false;
+      }
+      if (qLow) {
+        const hay = `${d.conta_cliente} ${d.nome_cliente} ${d.email_cliente} ${d.assunto} ${d.nome_assessor} ${d.tags.join(' ')}`.toLowerCase();
+        if (!hay.includes(qLow)) return false;
+      }
+      return true;
+    });
+  }, [items, q, dIni, dFim, selectedAss, soAtraso2h]);
+
+  const rows = useMemo(
+    () => base.filter((d) => grupoFiltro === 'ALL' || d.grupo_status === grupoFiltro),
+    [base, grupoFiltro]
+  );
+
+  const semCount = useMemo(() => base.filter((d) => d.grupo_status === 'Sem Resposta').length, [base]);
+  const semPct = base.length > 0 ? Math.round((semCount / base.length) * 100) : 0;
+  const retPct = base.length > 0 ? 100 - semPct : 0;
+  const mesaCount = useMemo(() => base.filter((d) => d.grupo_status === 'Em Andamento / Mesa').length, [base]);
+  const parcCount = useMemo(() => base.filter((d) => d.grupo_status === 'Executado Parcial').length, [base]);
+  const execCount = useMemo(() => base.filter((d) => d.grupo_status === 'Executada').length, [base]);
+
+  function onPeriodoChange(val: string) {
+    setFPeriodo(val);
+    const hojeStr = diaSP(new Date());
+    const ontemStr = diaSP(new Date(Date.now() - 86400000));
+    if (val === 'ALL') {
+      setDIni('2026-11-09');
+      setDFim(hojeStr);
+    } else if (val === 'HOJE') {
+      setDIni(hojeStr);
+      setDFim(hojeStr);
+    } else if (val === 'ONTEM_HOJE') {
+      setDIni(ontemStr);
+      setDFim(hojeStr);
+    }
+  }
+
+  function resetFiltros() {
+    setQ('');
+    setFPeriodo('ALL');
+    setDIni('2026-11-09');
+    setDFim(diaSP(new Date()));
+    setSelectedAss([]);
+    setAssSearch('');
+    setSoAtraso2h(false);
+    setGrupoFiltro('ALL');
+  }
+
+  function exportCSV() {
+    const lista = rows.length > 0 ? rows : items;
+    const hdr = ['Horario', 'Conta', 'Cliente', 'Email Cliente', 'Assunto', 'Assessor (CC)', 'Email Assessor', 'Tags Outlook', 'Status Geral'];
+    const cell = (v: unknown) =>
+      '"' + String(v || '').replace(/[\r\n]+/g, ' ').trim().replace(/"/g, '""') + '"';
+    const lines = lista.map((d) =>
+      [
+        d.horario,
+        d.conta_cliente,
+        d.nome_cliente,
+        d.email_cliente,
+        d.assunto,
+        d.nome_assessor,
+        d.email_assessor,
+        d.tags.join(' | ') || 'Sem Resposta',
+        d.grupo_status,
+      ]
+        .map(cell)
+        .join(';')
+    );
+    const csv = '\uFEFF' + [hdr.join(';'), ...lines].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'envios_mesa_operacional.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const assVisiveis = assSearch.trim()
+    ? assessores.filter((a) => a.toLowerCase().includes(assSearch.toLowerCase().trim()))
+    : assessores;
+
+  return (
+    <div className="main-shell">
+      <div className="topbar">
+        <div className="title-wrap">
+          <h1>Controle de Envios & Ordens</h1>
+          <span className="badge-count">{items.length} registros</span>
+          <span className="badge-fonte">
+            Desde 09/11/2026 • {updatedAt ? `Outlook (${updatedAt})` : 'Aguardando sync'}
+          </span>
+        </div>
+        <div className="actions-group">
+          <button className="btn-pill btn-sync" onClick={sincronizar} disabled={syncing}>
+            {syncing ? 'Sincronizando Outlook...' : 'Sincronizar Outlook'}
+          </button>
+          <button className="btn-pill btn-csv" onClick={exportCSV}>
+            Exportar CSV
+          </button>
+        </div>
+      </div>
+
+      {erro && (
+        <div style={{ marginBottom: 10, padding: '8px 14px', borderRadius: 12, background: '#FFE4E6', color: '#BE123C', fontSize: '.8rem', fontWeight: 600 }}>
+          {erro}
+        </div>
+      )}
+
+      <div className="kpis">
+        <div className={`kpi ${grupoFiltro === 'ALL' ? 'sel' : ''}`} onClick={() => setGrupoFiltro('ALL')}>
+          <div className="kpi-l">Total Enviados</div>
+          <div className="kpi-v">
+            <span>{base.length}</span>
+            <span className="kpi-pct" style={{ color: '#059669', background: '#DCFCE7' }}>{retPct}% c/ retorno</span>
+          </div>
+        </div>
+        <div className={`kpi ${grupoFiltro === 'Sem Resposta' ? 'sel' : ''}`} onClick={() => setGrupoFiltro('Sem Resposta')}>
+          <div className="kpi-l">Sem Resposta</div>
+          <div className="kpi-v" style={{ color: '#e11d48' }}>
+            <span>{semCount}</span>
+            <span className="kpi-pct" style={{ color: '#BE123C', background: '#FFE4E6' }}>{semPct}%</span>
+          </div>
+        </div>
+        <div className={`kpi ${grupoFiltro === 'Em Andamento / Mesa' ? 'sel' : ''}`} onClick={() => setGrupoFiltro('Em Andamento / Mesa')}>
+          <div className="kpi-l">Enviado à Mesa / Fila</div>
+          <div className="kpi-v" style={{ color: '#ca8a04' }}>{mesaCount}</div>
+        </div>
+        <div className={`kpi ${grupoFiltro === 'Executado Parcial' ? 'sel' : ''}`} onClick={() => setGrupoFiltro('Executado Parcial')}>
+          <div className="kpi-l">Executado Parcial</div>
+          <div className="kpi-v" style={{ color: '#15803d' }}>{parcCount}</div>
+        </div>
+        <div className={`kpi ${grupoFiltro === 'Executada' ? 'sel' : ''}`} onClick={() => setGrupoFiltro('Executada')}>
+          <div className="kpi-l">Executada / Completa</div>
+          <div className="kpi-v" style={{ color: '#10b981' }}>{execCount}</div>
+        </div>
+      </div>
+
+      <div className="filters-bar">
+        <input
+          className="inp"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Buscar por conta, cliente, assunto ou assessor..."
+          style={{ flex: 1, minWidth: 200 }}
+        />
+        <div className="date-range">
+          <select className="inp" value={fPeriodo} onChange={(e) => onPeriodoChange(e.target.value)}>
+            <option value="ALL">Desde 09/11/2026</option>
+            <option value="HOJE">Somente Hoje</option>
+            <option value="ONTEM_HOJE">Ontem e Hoje</option>
+            <option value="CUSTOM">Período</option>
+          </select>
+          <input
+            type="date"
+            className="date-inp"
+            value={dIni}
+            onChange={(e) => {
+              setFPeriodo('CUSTOM');
+              setDIni(e.target.value);
+            }}
+          />
+          <span style={{ fontSize: '.76rem', color: 'var(--muted)', fontWeight: 600 }}>até</span>
+          <input
+            type="date"
+            className="date-inp"
+            value={dFim}
+            onChange={(e) => {
+              setFPeriodo('CUSTOM');
+              setDFim(e.target.value);
+            }}
+          />
+        </div>
+
+        <div className="ass-wrap" ref={assRef}>
+          <button type="button" className="ass-btn" onClick={() => setAssOpen((v) => !v)}>
+            <span>
+              {selectedAss.length === 0 ? (
+                'Assessor: Todos'
+              ) : selectedAss.length === 1 ? (
+                <>
+                  {selectedAss[0]} <span className="ass-count">1</span>
+                </>
+              ) : (
+                <>
+                  Assessores <span className="ass-count">{selectedAss.length}</span>
+                </>
+              )}
+            </span>
+            <span style={{ fontSize: '.66rem', color: 'var(--muted)' }}>▼</span>
+          </button>
+          {assOpen && (
+            <div className="ass-menu">
+              <input
+                type="text"
+                className="ass-search"
+                value={assSearch}
+                onChange={(e) => setAssSearch(e.target.value)}
+                placeholder="Filtrar assessor..."
+              />
+              <div className="ass-actions">
+                <button type="button" className="ass-link" onClick={() => setSelectedAss([...assessores])}>
+                  Marcar todos
+                </button>
+                <button type="button" className="ass-link" onClick={() => setSelectedAss([])}>
+                  Limpar
+                </button>
+              </div>
+              <div className="ass-list">
+                {assVisiveis.map((a) => {
+                  const chk = selectedAss.includes(a);
+                  return (
+                    <label key={a} className="ass-item">
+                      <input
+                        type="checkbox"
+                        checked={chk}
+                        onChange={() =>
+                          setSelectedAss((prev) => (chk ? prev.filter((x) => x !== a) : [...prev, a]))
+                        }
+                      />
+                      <span>{a}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button type="button" className={`btn-tog ${soAtraso2h ? 'on' : ''}`} onClick={() => setSoAtraso2h((v) => !v)}>
+          Sem resposta +2h
+        </button>
+        <button type="button" className="btn-clear" onClick={resetFiltros}>
+          Limpar
+        </button>
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data / Hora</th>
+              <th>Conta</th>
+              <th>Cliente (Para)</th>
+              <th>Assunto do E-mail Enviado</th>
+              <th>Assessor em Cópia (CC)</th>
+              <th>Tags no Outlook (Status)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>
+                  Carregando envios...
+                </td>
+              </tr>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>
+                  Nenhum e-mail encontrado para este filtro.
+                </td>
+              </tr>
+            ) : (
+              rows.map((d, idx) => {
+                const rowKey = d.message_id || `${d.data_iso}|${d.conta_cliente}|${idx}`;
+                const aberto = !!expanded[rowKey];
+                let atrasoTxt = '';
+                if (d.tags.length === 0 && d.data_iso) {
+                  const diffH = Math.floor((Date.now() - new Date(d.data_iso).getTime()) / 3600000);
+                  if (diffH >= 24) atrasoTxt = ` • há ${Math.floor(diffH / 24)}d`;
+                  else if (diffH >= 2) atrasoTxt = ` • há ${diffH}h`;
+                }
+                const parsed = aberto ? parseCorpoEmail(d.corpo_email) : null;
+
+                return (
+                  <React.Fragment key={rowKey}>
+                    <tr
+                      className="data-row"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setExpanded((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))}
+                    >
+                      <td style={{ whiteSpace: 'nowrap', color: 'var(--sec)', fontWeight: 500 }}>
+                        <span style={{ marginRight: 6, color: '#94A3B8', fontSize: '.72rem' }}>{aberto ? '▾' : '▸'}</span>
+                        {d.horario}
+                      </td>
+                      <td>
+                        <span
+                          className="mono"
+                          title="Clique para copiar"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!d.conta_cliente || d.conta_cliente === '—') return;
+                            navigator.clipboard?.writeText(d.conta_cliente).catch(() => {});
+                            setCopiedKey(rowKey);
+                            setTimeout(() => setCopiedKey(null), 900);
+                          }}
+                        >
+                          {copiedKey === rowKey ? 'Copiado!' : d.conta_cliente}
+                        </span>
+                      </td>
+                      <td>
+                        <b>{d.nome_cliente}</b>
+                        <br />
+                        <span style={{ fontSize: '.75rem', color: 'var(--muted)' }}>{d.email_cliente}</span>
+                      </td>
+                      <td style={{ maxWidth: 420, fontWeight: 500 }}>{d.assunto}</td>
+                      <td>
+                        <b>{d.nome_assessor}</b>
+                        <br />
+                        <span style={{ fontSize: '.74rem', color: 'var(--muted)' }}>{d.email_assessor}</span>
+                      </td>
+                      <td>
+                        {d.tags.length === 0 ? (
+                          <span
+                            className="tag-badge"
+                            style={{
+                              background: atrasoTxt ? '#ffe4e6' : '#fff1f2',
+                              color: '#e11d48',
+                              borderColor: atrasoTxt ? '#fda4af' : '#fecdd3',
+                            }}
+                          >
+                            <span className="tag-dot" style={{ background: '#f43f5e' }} />
+                            Sem Resposta{atrasoTxt}
+                          </span>
+                        ) : (
+                          <div className="tags-wrap">
+                            {d.tags.map((t) => {
+                              const st = TAG_STYLES[t.toLowerCase().trim()] || {
+                                bg: '#eef2ff',
+                                txt: '#4f46e5',
+                                bdr: '#c7d2fe',
+                                dot: '#6366f1',
+                              };
+                              return (
+                                <span
+                                  key={t}
+                                  className="tag-badge"
+                                  style={{ background: st.bg, color: st.txt, borderColor: st.bdr }}
+                                >
+                                  <span className="tag-dot" style={{ background: st.dot }} />
+                                  {t}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                    {aberto && parsed && (
+                      <tr>
+                        <td colSpan={6} style={{ padding: 0, border: 'none' }}>
+                          <div className="mail-box">
+                            <div className="mail-hdr">
+                              <span>{parsed.isBoleta ? 'Boleta do e-mail enviado' : 'Conteúdo do e-mail enviado'}</span>
+                              {parsed.orderId && <span className="oid-pill">OrderID: {parsed.orderId}</span>}
+                            </div>
+                            {parsed.isBoleta ? (
+                              <>
+                                {parsed.antes.length > 0 && (
+                                  <div style={{ fontSize: '.77rem', color: '#334155', lineHeight: 1.45, marginBottom: 8 }}>
+                                    {parsed.antes.map((txt, i) => (
+                                      <div key={i} style={{ fontWeight: i === 0 ? 700 : 400 }}>{txt}</div>
+                                    ))}
+                                  </div>
+                                )}
+                                <table className="boleta-tbl">
+                                  <thead>
+                                    <tr>
+                                      {parsed.headers.map((h, i) => (
+                                        <th key={i}>{h}</th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {parsed.rows.map((r, rIdx) => (
+                                      <tr key={rIdx}>
+                                        {r.map((val, cIdx) => {
+                                          const hNorm = (parsed.headers[cIdx] || '').toLowerCase();
+                                          const lu = val.toUpperCase();
+                                          if (hNorm.startsWith('lado') && (lu === 'C' || lu === 'COMPRA')) {
+                                            return <td key={cIdx}><span className="lado-c">Compra (C)</span></td>;
+                                          }
+                                          if (hNorm.startsWith('lado') && (lu === 'V' || lu === 'VENDA')) {
+                                            return <td key={cIdx}><span className="lado-v">Venda (V)</span></td>;
+                                          }
+                                          return <td key={cIdx}>{val}</td>;
+                                        })}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                                {parsed.rodape.length > 0 && (
+                                  <div className="mail-txt" style={{ marginTop: 6 }}>{parsed.rodape.join('\n')}</div>
+                                )}
+                              </>
+                            ) : (
+                              <div className="mail-txt">{parsed.textoLivre}</div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
