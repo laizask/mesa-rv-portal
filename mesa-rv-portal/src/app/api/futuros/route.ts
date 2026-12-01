@@ -68,10 +68,7 @@ async function ensureColumns() {
   const pool = getPool();
   try {
     await pool.query(`
-      CREATE SCHEMA IF NOT EXISTS "MesaRV";
-      CREATE TABLE IF NOT EXISTS "MesaRV"."Clientes_DB" ("Conta" TEXT, "Nome_Assessor" TEXT);
-      CREATE TABLE IF NOT EXISTS "MesaRV".clientes_mesa_oficial (conta TEXT, squad TEXT);
-      CREATE TABLE IF NOT EXISTS "MesaRV".custodia_futuros_btg (
+      CREATE TABLE IF NOT EXISTS "MesaRV".futuros_btg_portal (
         conta TEXT,
         cliente TEXT,
         ativo TEXT,
@@ -83,18 +80,13 @@ async function ensureColumns() {
         acao TEXT DEFAULT 'aguardando',
         observacao TEXT DEFAULT ''
       );
-      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS vencimento TEXT;
-      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS assessor TEXT;
-      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS squad TEXT;
-      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS acao TEXT DEFAULT 'aguardando';
-      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS observacao TEXT DEFAULT '';
-      CREATE TABLE IF NOT EXISTS "MesaRV".vencimentos_datas (
+      CREATE TABLE IF NOT EXISTS "MesaRV".vencimentos_datas_portal (
         ativo TEXT PRIMARY KEY,
         vencimento TEXT
       );
     `);
   } catch {
-    // Usuário restrito (ex: portal_libra_defs) pode não ser owner das tabelas já criadas
+    // Ignora se já existir ou se o usuário não tiver permissão DDL
   }
 }
 
@@ -110,16 +102,33 @@ async function readFuturosFromDb() {
         b.quantidade AS "Quantidade",
         b.atualizado_em AS "AtualizadoEm",
         NULLIF(b.vencimento, '') AS "Vencimento",
-        COALESCE(NULLIF(b.assessor, ''), cli."Nome_Assessor", 'Não vinculado') AS "Assessor",
-        COALESCE(NULLIF(b.squad, ''), squads.squad, 'Geral') AS "Squad",
+        NULLIF(b.assessor, '') AS "Assessor",
+        NULLIF(b.squad, '') AS "Squad",
         COALESCE(NULLIF(b.acao, ''), 'aguardando') AS "Acao",
         COALESCE(b.observacao, '') AS "Observacao"
-      FROM "MesaRV".custodia_futuros_btg b
-      LEFT JOIN "MesaRV"."Clientes_DB" cli ON b.conta = cli."Conta"::text
-      LEFT JOIN "MesaRV"."clientes_mesa_oficial" squads ON b.conta = squads.conta::text;
+      FROM "MesaRV".futuros_btg_portal b;
     `),
-    pool.query('SELECT ativo, vencimento FROM "MesaRV".vencimentos_datas;'),
+    pool.query('SELECT ativo, vencimento FROM "MesaRV".vencimentos_datas_portal;'),
   ]);
+
+  const mapaAssessor: Record<string, string> = {};
+  const mapaSquad: Record<string, string> = {};
+  try {
+    const cliRes = await pool.query('SELECT "Conta"::text AS conta, "Nome_Assessor" AS assessor FROM "MesaRV"."Clientes_DB";');
+    for (const r of cliRes.rows) {
+      if (r.conta && r.assessor) mapaAssessor[String(r.conta).trim()] = String(r.assessor).trim();
+    }
+  } catch {
+    // Tabela opcional; ignora se sem permissão
+  }
+  try {
+    const sqRes = await pool.query('SELECT conta::text AS conta, squad FROM "MesaRV".clientes_mesa_oficial;');
+    for (const r of sqRes.rows) {
+      if (r.conta && r.squad) mapaSquad[String(r.conta).trim()] = String(r.squad).trim();
+    }
+  } catch {
+    // Tabela opcional; ignora se sem permissão
+  }
 
   const mapaVenc: Record<string, string> = {};
   const mapaPref: Record<string, string> = {};
@@ -142,14 +151,15 @@ async function readFuturosFromDb() {
     if (!venc) {
       venc = calcularVencimentoB3(ativo) || mapaPref[ativo.substring(0, 3)] || 'Não encontrado';
     }
+    const contaTrim = String(c.Conta || '').trim();
     return {
       id: `card-${idx}`,
-      conta: String(c.Conta || '').trim(),
+      conta: contaTrim,
       ativo,
       cliente: c.Cliente || 'Cliente não identificado',
       quantidade: Number(c.Quantidade || 0),
-      assessor: c.Assessor || 'Não vinculado',
-      squad: c.Squad || 'Geral',
+      assessor: c.Assessor || mapaAssessor[contaTrim] || 'Não vinculado',
+      squad: c.Squad || mapaSquad[contaTrim] || 'Geral',
       vencimento: venc,
       acao: c.Acao || 'aguardando',
       observacao: c.Observacao || '',
@@ -212,7 +222,7 @@ export async function PATCH(req: NextRequest) {
 
     const pool = getPool();
     await pool.query(
-      'UPDATE "MesaRV".custodia_futuros_btg SET acao = $1, observacao = $2 WHERE conta = $3 AND ativo = $4;',
+      'UPDATE "MesaRV".futuros_btg_portal SET acao = $1, observacao = $2 WHERE conta = $3 AND ativo = $4;',
       [acao, observacao, conta, ativo]
     );
     return NextResponse.json({ ok: true });
