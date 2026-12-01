@@ -66,29 +66,36 @@ function calcularVencimentoB3(ticker: string): string | null {
 
 async function ensureColumns() {
   const pool = getPool();
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS "MesaRV".custodia_futuros_btg (
-      conta TEXT,
-      cliente TEXT,
-      ativo TEXT,
-      quantidade INTEGER,
-      atualizado_em TEXT,
-      vencimento TEXT,
-      assessor TEXT,
-      squad TEXT,
-      acao TEXT DEFAULT 'aguardando',
-      observacao TEXT DEFAULT ''
-    );
-    ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS vencimento TEXT;
-    ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS assessor TEXT;
-    ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS squad TEXT;
-    ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS acao TEXT DEFAULT 'aguardando';
-    ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS observacao TEXT DEFAULT '';
-    CREATE TABLE IF NOT EXISTS "MesaRV".vencimentos_datas (
-      ativo TEXT PRIMARY KEY,
-      vencimento TEXT
-    );
-  `);
+  try {
+    await pool.query(`
+      CREATE SCHEMA IF NOT EXISTS "MesaRV";
+      CREATE TABLE IF NOT EXISTS "MesaRV"."Clientes_DB" ("Conta" TEXT, "Nome_Assessor" TEXT);
+      CREATE TABLE IF NOT EXISTS "MesaRV".clientes_mesa_oficial (conta TEXT, squad TEXT);
+      CREATE TABLE IF NOT EXISTS "MesaRV".custodia_futuros_btg (
+        conta TEXT,
+        cliente TEXT,
+        ativo TEXT,
+        quantidade INTEGER,
+        atualizado_em TEXT,
+        vencimento TEXT,
+        assessor TEXT,
+        squad TEXT,
+        acao TEXT DEFAULT 'aguardando',
+        observacao TEXT DEFAULT ''
+      );
+      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS vencimento TEXT;
+      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS assessor TEXT;
+      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS squad TEXT;
+      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS acao TEXT DEFAULT 'aguardando';
+      ALTER TABLE "MesaRV".custodia_futuros_btg ADD COLUMN IF NOT EXISTS observacao TEXT DEFAULT '';
+      CREATE TABLE IF NOT EXISTS "MesaRV".vencimentos_datas (
+        ativo TEXT PRIMARY KEY,
+        vencimento TEXT
+      );
+    `);
+  } catch {
+    // Usuário restrito (ex: portal_libra_defs) pode não ser owner das tabelas já criadas
+  }
 }
 
 async function readFuturosFromDb() {
