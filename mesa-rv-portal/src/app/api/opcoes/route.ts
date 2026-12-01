@@ -1,66 +1,40 @@
-import { NextResponse } from 'next/server';
-import { getPool } from '@/lib/db';
+import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-async function readOpcoesFromDb() {
-  const pool = getPool();
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS "MesaRV".opcoes_mesa_cache (
-      id INTEGER PRIMARY KEY,
-      dados_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-  `);
-  const res = await pool.query(
-    'SELECT dados_json, updated_at FROM "MesaRV".opcoes_mesa_cache WHERE id = 1;'
-  );
-  if (res.rows.length === 0) {
-    return { items: [], updatedAt: null };
-  }
-  const row = res.rows[0];
-  let items = [];
+export async function POST(req: NextRequest) {
   try {
-    items = JSON.parse(row.dados_json || '[]');
-  } catch {
-    items = [];
-  }
-  return { items, updatedAt: row.updated_at || null };
-}
-
-export async function GET() {
-  try {
-    const data = await readOpcoesFromDb();
-    return NextResponse.json(data);
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Erro ao ler Opcoes do Postgres' },
-      { status: 500 }
-    );
-  }
-}
-
-export async function POST() {
-  try {
-    const syncUrl = process.env.N8N_SYNC_OPCOES_URL;
-    if (!syncUrl) {
+    const body = await req.json();
+    const emails = Array.isArray(body?.emails) ? body.emails : [];
+    if (emails.length === 0) {
       return NextResponse.json(
-        { error: 'N8N_SYNC_OPCOES_URL nao configurada na Vercel.' },
-        { status: 500 }
+        { error: 'Nenhum e-mail para enviar.' },
+        { status: 400 }
       );
     }
-    const resp = await fetch(syncUrl, { method: 'GET', cache: 'no-store' });
+
+    const sendUrl =
+      process.env.N8N_SEND_OPCOES_URL ||
+      'https://libradatalab.com/webhook/enviar-opcoes-mesa';
+
+    const resp = await fetch(sendUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails }),
+      cache: 'no-store',
+    });
+
     if (!resp.ok) {
       return NextResponse.json(
         { error: `n8n retornou HTTP ${resp.status}` },
         { status: 502 }
       );
     }
-    const data = await readOpcoesFromDb();
-    return NextResponse.json(data);
+
+    return NextResponse.json({ ok: true, sent: emails.length });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Erro ao sincronizar planilha' },
+      { error: err instanceof Error ? err.message : 'Erro ao disparar e-mails' },
       { status: 500 }
     );
   }
