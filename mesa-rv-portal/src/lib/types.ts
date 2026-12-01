@@ -39,4 +39,5 @@ export interface OpcaoItem {
   vencimento: string;
   vencIso: string;
   squad: string;
+  mesa?: string;
 }
