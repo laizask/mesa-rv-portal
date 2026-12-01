@@ -3,12 +3,60 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { OpcaoItem } from '@/lib/types';
 
+const EMAIL_TESTE = 'laiza.barbosa@librainvestimentos.com.br';
+
+const SQUAD_EMAIL_MAP: Record<string, string> = {
+  fabio: 'fabio.santos@librainvestimentos.com.br',
+  gus: 'gustavo.finco@librainvestimentos.com.br',
+  rafa: 'rafael.fedalto@librainvestimentos.com.br',
+  thiago: 'thiago.zeve@librainvestimentos.com.br',
+  matheus: 'matheus.zornig@librainvestimentos.com.br',
+};
+
+function resolveSquadEmail(squad: string): string | null {
+  const s = (squad || '').toLowerCase();
+  for (const [k, v] of Object.entries(SQUAD_EMAIL_MAP)) {
+    if (s.includes(k)) return v;
+  }
+  return null;
+}
+
+function isTerceiraSextaHoje(d = new Date()): boolean {
+  return d.getDay() === 5 && d.getDate() >= 15 && d.getDate() <= 21;
+}
+
+function getRegraAutomaticaHoje(d = new Date()): { limite: number; label: string } {
+  const dia = d.getDay();
+  if (dia === 1) return { limite: 5.0, label: 'Segunda-feira (Moneyness < 5%)' };
+  if (dia === 3) return { limite: 3.0, label: 'Quarta-feira (Moneyness < 3%)' };
+  if (dia === 4) return { limite: 1.5, label: 'Quinta-feira (Moneyness < 1,5%)' };
+  if (dia === 5) return { limite: 1.5, label: 'Sexta-feira (Moneyness < 1,5%)' };
+  return { limite: 1.5, label: 'Padrão (Moneyness < 1,5%)' };
+}
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export default function OpcoesTab() {
   const [items, setItems] = useState<OpcaoItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emVenc, setEmVenc] = useState('');
+  const [emRegra, setEmRegra] = useState<'auto' | '5.0' | '3.0' | '1.5' | 'todos'>('auto');
+  const [emMesa, setEmMesa] = useState<'auto' | 'ambos' | 'Mesa' | 'NOK'>('auto');
+  const [emSquad, setEmSquad] = useState('');
+  const [emTeste, setEmTeste] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   const [q, setQ] = useState('');
   const [fVenc, setFVenc] = useState('');
@@ -119,6 +167,153 @@ export default function OpcoesTab() {
     setFMesa('');
   }
 
+  const regraHoje = useMemo(() => getRegraAutomaticaHoje(), []);
+  const terceiraSexta = useMemo(() => isTerceiraSextaHoje(), []);
+
+  function abrirModalEmail() {
+    setErro(null);
+    setSucesso(null);
+    setEmVenc(fVenc || vencs[0] || '');
+    setEmSquad(fSquad || '');
+    setEmRegra('auto');
+    setEmMesa(fMesa === 'Mesa' || fMesa === 'NOK' ? fMesa : 'auto');
+    setEmailModalOpen(true);
+  }
+
+  const emailsPreparados = useMemo(() => {
+    if (!emailModalOpen) return [];
+    const limite =
+      emRegra === 'auto'
+        ? regraHoje.limite
+        : emRegra === 'todos'
+        ? null
+        : parseFloat(emRegra);
+    const nomeRegra =
+      emRegra === 'auto'
+        ? regraHoje.label
+        : emRegra === '5.0'
+        ? 'Moneyness < 5%'
+        : emRegra === '3.0'
+        ? 'Moneyness < 3%'
+        : emRegra === '1.5'
+        ? 'Moneyness < 1,5%'
+        : 'Todas as posições';
+    const incluirNok =
+      emMesa === 'ambos' || emMesa === 'NOK' || (emMesa === 'auto' && terceiraSexta);
+    const rotuloMesa =
+      emMesa === 'NOK' ? '(NOK)' : incluirNok ? '(Mesa e NOK)' : '(Mesa)';
+
+    const porSquad: Record<string, { squadNome: string; emailDestino: string; opcoes: OpcaoItem[] }> = {};
+    for (const d of items) {
+      if (emVenc && d.vencimento !== emVenc) continue;
+      if (emSquad && d.squad !== emSquad) continue;
+      const mesaItem = d.mesa || 'Mesa';
+      if (emMesa === 'Mesa' && mesaItem !== 'Mesa') continue;
+      if (emMesa === 'NOK' && mesaItem !== 'NOK') continue;
+      if (emMesa === 'auto' && !terceiraSexta && mesaItem !== 'Mesa') continue;
+      if (limite !== null) {
+        if (d.moneynessNum === null) continue;
+        if (d.moneynessNum >= 0 && d.moneynessNum >= limite) continue;
+      }
+
+      const emailResolvido = resolveSquadEmail(d.squad);
+      if (!emTeste && !emailResolvido) continue;
+      const emailDestino = emTeste ? EMAIL_TESTE : (emailResolvido as string);
+
+      if (!porSquad[d.squad]) {
+        porSquad[d.squad] = { squadNome: d.squad, emailDestino, opcoes: [] };
+      }
+      porSquad[d.squad].opcoes.push(d);
+    }
+
+    return Object.values(porSquad).map((grupo) => {
+      const opcoesOrd = grupo.opcoes.slice().sort((a, b) => {
+        const cmpAai = a.aai.localeCompare(b.aai, 'pt-BR');
+        if (cmpAai !== 0) return cmpAai;
+        return (a.moneynessNum ?? Infinity) - (b.moneynessNum ?? Infinity);
+      });
+
+      let htmlTable =
+        `<p>Olá, <b>${escapeHtml(grupo.squadNome)}</b>,</p>` +
+        `<p>Seguem as posições de opções ${rotuloMesa} com vencimento em <b>${escapeHtml(emVenc || 'Todos')}</b> enquadradas no filtro de <b>${escapeHtml(nomeRegra)}</b>:</p>` +
+        `<table style="border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 12px; color: #333;">` +
+        `<thead><tr style="background-color: #f4f4f4; text-align: left;">` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Conta</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Cliente</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Ativo</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Qtd</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">AAI</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Tipo</th>` +
+        (incluirNok ? `<th style="border: 1px solid #ddd; padding: 6px;">Mesa</th>` : '') +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Moneyness</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Vencimento</th>` +
+        `</tr></thead><tbody>`;
+
+      for (const op of opcoesOrd) {
+        const corM =
+          op.moneynessNum !== null && op.moneynessNum > 0
+            ? 'color: #28a745; font-weight: bold;'
+            : 'color: #d9534f; font-weight: bold;';
+        const mDisplay =
+          op.moneynessNum !== null
+            ? op.moneynessNum.toFixed(2).replace('.', ',') + '%'
+            : op.moneyness;
+        htmlTable +=
+          `<tr>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.conta)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.cliente)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;"><b>${escapeHtml(op.ativo)}</b></td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.quantidade.toLocaleString('pt-BR'))}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.aai)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.tipo)}</td>` +
+          (incluirNok ? `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.mesa || 'Mesa')}</td>` : '') +
+          `<td style="border: 1px solid #ddd; padding: 6px; ${corM}">${escapeHtml(mDisplay)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(op.vencimento)}</td>` +
+          `</tr>`;
+      }
+      htmlTable += `</tbody></table><br>`;
+
+      return {
+        email: grupo.emailDestino,
+        squadName: grupo.squadNome,
+        count: opcoesOrd.length,
+        subject: `[Vencimento de Opções] Squad ${grupo.squadNome} - Vencimento ${emVenc || 'Geral'}`,
+        htmlBody: htmlTable,
+      };
+    });
+  }, [emailModalOpen, items, emVenc, emRegra, emMesa, emSquad, emTeste, regraHoje, terceiraSexta]);
+
+  async function dispararEmails() {
+    if (emailsPreparados.length === 0) return;
+    setSendingEmail(true);
+    setErro(null);
+    setSucesso(null);
+    try {
+      const res = await fetch('/api/opcoes/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emails: emailsPreparados.map(({ email, squadName, subject, htmlBody }) => ({
+            email,
+            squadName,
+            subject,
+            htmlBody,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro ao enviar e-mails');
+      setEmailModalOpen(false);
+      setSucesso(
+        `${data.sent || emailsPreparados.length} e-mail(s) disparado(s) com sucesso via Outlook${emTeste ? ' (Modo Teste)' : ''}!`
+      );
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao enviar e-mails');
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+
   function exportCSV() {
     const lista = rows.length > 0 ? rows : items;
     const hdr = ['Conta', 'Cliente', 'Ativo', 'Quantidade', 'AAI', 'Tipo', 'Moneyness', 'Vencimento', 'Squad', 'Mesa'];
@@ -148,6 +343,14 @@ export default function OpcoesTab() {
           <button className="btn-pill btn-sync" onClick={sincronizar} disabled={syncing}>
             {syncing ? 'Sincronizando...' : 'Sincronizar Planilha'}
           </button>
+          <button
+            className="btn-pill"
+            onClick={abrirModalEmail}
+            disabled={items.length === 0}
+            style={{ background: '#059669', color: '#fff', border: 'none' }}
+          >
+            Enviar por E-mail
+          </button>
           <button className="btn-pill btn-csv" onClick={exportCSV}>
             Exportar CSV
           </button>
@@ -157,6 +360,11 @@ export default function OpcoesTab() {
       {erro && (
         <div style={{ marginBottom: 10, padding: '8px 14px', borderRadius: 12, background: '#FFE4E6', color: '#BE123C', fontSize: '.8rem', fontWeight: 600 }}>
           {erro}
+        </div>
+      )}
+      {sucesso && (
+        <div style={{ marginBottom: 10, padding: '8px 14px', borderRadius: 12, background: '#DCFCE7', color: '#166534', fontSize: '.8rem', fontWeight: 600 }}>
+          {sucesso}
         </div>
       )}
 
@@ -272,6 +480,125 @@ export default function OpcoesTab() {
           </tbody>
         </table>
       </div>
+
+      {emailModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 50,
+            padding: 16,
+          }}
+          onClick={() => !sendingEmail && setEmailModalOpen(false)}
+        >
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: 18,
+              padding: 22,
+              width: '100%',
+              maxWidth: 520,
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.18)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 style={{ margin: '0 0 14px', fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
+              Enviar Vencimento de Opções por E-mail
+            </h2>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Vencimento Alvo
+                </label>
+                <select className="inp" style={{ width: '100%' }} value={emVenc} onChange={(e) => setEmVenc(e.target.value)}>
+                  <option value="">Todos os vencimentos</option>
+                  {vencs.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Regra de Moneyness
+                </label>
+                <select className="inp" style={{ width: '100%' }} value={emRegra} onChange={(e) => setEmRegra(e.target.value as typeof emRegra)}>
+                  <option value="auto">Automático ({regraHoje.label})</option>
+                  <option value="5.0">Segunda (&lt; 5,0%)</option>
+                  <option value="3.0">Quarta (&lt; 3,0%)</option>
+                  <option value="1.5">Quinta / Sexta (&lt; 1,5%)</option>
+                  <option value="todos">Todas as posições</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Classificação (Mesa / NOK)
+                </label>
+                <select className="inp" style={{ width: '100%' }} value={emMesa} onChange={(e) => setEmMesa(e.target.value as typeof emMesa)}>
+                  <option value="auto">Automático ({terceiraSexta ? '3ª Sexta: Mesa + NOK' : 'Normal: Só Mesa'})</option>
+                  <option value="ambos">Mesa e NOK</option>
+                  <option value="Mesa">Apenas Mesa</option>
+                  <option value="NOK">Apenas NOK</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Squad
+                </label>
+                <select className="inp" style={{ width: '100%' }} value={emSquad} onChange={(e) => setEmSquad(e.target.value)}>
+                  <option value="">Todos os Squads</option>
+                  {squads.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.82rem', fontWeight: 600, color: '#334155', marginBottom: 14, cursor: 'pointer' }}>
+              <input type="checkbox" checked={emTeste} onChange={(e) => setEmTeste(e.target.checked)} />
+              Modo Teste (enviar tudo apenas para {EMAIL_TESTE})
+            </label>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 12px', marginBottom: 16, fontSize: '.78rem', color: '#334155', maxHeight: 140, overflowY: 'auto' }}>
+              {emailsPreparados.length === 0 ? (
+                <span style={{ color: '#be123c', fontWeight: 600 }}>Nenhuma posição enquadrada nos filtros selecionados.</span>
+              ) : (
+                <>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                    {emailsPreparados.length} e-mail(s) pronto(s) para envio:
+                  </div>
+                  {emailsPreparados.map((e) => (
+                    <div key={e.squadName} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
+                      <span><b>{e.squadName}</b> ({e.count} pos.)</span>
+                      <span style={{ color: '#64748b' }}>{e.email}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn-clear" onClick={() => setEmailModalOpen(false)} disabled={sendingEmail}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-pill"
+                onClick={dispararEmails}
+                disabled={sendingEmail || emailsPreparados.length === 0}
+                style={{
+                  background: emailsPreparados.length === 0 ? '#94a3b8' : '#059669',
+                  color: '#fff',
+                  border: 'none',
+                  cursor: emailsPreparados.length === 0 ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {sendingEmail ? 'Enviando...' : `Disparar ${emailsPreparados.length} E-mail(s)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
