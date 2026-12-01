@@ -16,6 +16,7 @@ export default function OpcoesTab() {
   const [fAai, setFAai] = useState('');
   const [fTipo, setFTipo] = useState('');
   const [fMoney, setFMoney] = useState('');
+  const [fMesa, setFMesa] = useState('');
   const [campoOrdem, setCampoOrdem] = useState('padrao');
   const [dirOrdem, setDirOrdem] = useState(1);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export default function OpcoesTab() {
       if (fSquad && d.squad !== fSquad) return false;
       if (fAai && d.aai !== fAai) return false;
       if (fTipo && !d.tipo.toLowerCase().includes(fTipo)) return false;
+      if (fMesa && (d.mesa || 'Mesa') !== fMesa) return false;
       if (fMoney) {
         if (d.moneynessNum === null) return false;
         if (fMoney === 'ITM' && d.moneynessNum >= 0) return false;
@@ -97,7 +99,7 @@ export default function OpcoesTab() {
         'pt-BR'
       ) * dirOrdem;
     });
-  }, [items, q, fVenc, fSquad, fAai, fTipo, fMoney, campoOrdem, dirOrdem]);
+  }, [items, q, fVenc, fSquad, fAai, fTipo, fMesa, fMoney, campoOrdem, dirOrdem]);
 
   function ordenar(campo: string) {
     if (campoOrdem === campo) setDirOrdem((d) => d * -1);
@@ -114,14 +116,15 @@ export default function OpcoesTab() {
     setFAai('');
     setFTipo('');
     setFMoney('');
+    setFMesa('');
   }
 
   function exportCSV() {
     const lista = rows.length > 0 ? rows : items;
-    const hdr = ['Conta', 'Cliente', 'Ativo', 'Quantidade', 'AAI', 'Tipo', 'Moneyness', 'Vencimento', 'Squad'];
+    const hdr = ['Conta', 'Cliente', 'Ativo', 'Quantidade', 'AAI', 'Tipo', 'Moneyness', 'Vencimento', 'Squad', 'Mesa'];
     const cell = (v: unknown) => '"' + String(v ?? '').replace(/[\r\n]+/g, ' ').trim().replace(/"/g, '""') + '"';
     const lines = lista.map((d) =>
-      [d.conta, d.cliente, d.ativo, d.quantidade, d.aai, d.tipo, d.moneyness, d.vencimento, d.squad].map(cell).join(';')
+      [d.conta, d.cliente, d.ativo, d.quantidade, d.aai, d.tipo, d.moneyness, d.vencimento, d.squad, d.mesa || 'Mesa'].map(cell).join(';')
     );
     const csv = '\uFEFF' + [hdr.join(';'), ...lines].join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -182,6 +185,11 @@ export default function OpcoesTab() {
           <option value="call">Call</option>
           <option value="put">Put</option>
         </select>
+        <select className="inp" value={fMesa} onChange={(e) => setFMesa(e.target.value)}>
+          <option value="">Mesa: Todas</option>
+          <option value="Mesa">Mesa</option>
+          <option value="NOK">NOK</option>
+        </select>
         <select className="inp" value={fMoney} onChange={(e) => setFMoney(e.target.value)}>
           <option value="">Moneyness: Todos</option>
           <option value="ITM">Apenas ITM (&lt; 0%)</option>
@@ -205,13 +213,14 @@ export default function OpcoesTab() {
               <th className="sortable" onClick={() => ordenar('moneynessNum')}>Moneyness</th>
               <th className="sortable" onClick={() => ordenar('vencIso')}>Vencimento</th>
               <th className="sortable" onClick={() => ordenar('squad')}>Squad</th>
+              <th className="sortable" onClick={() => ordenar('mesa')}>Mesa</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={9} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>Carregando opções...</td></tr>
+              <tr><td colSpan={10} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>Carregando opções...</td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={9} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>Nenhuma opção encontrada para este filtro.</td></tr>
+              <tr><td colSpan={10} style={{ textAlign: 'center', padding: 42, color: 'var(--muted)' }}>Nenhuma opção encontrada para este filtro.</td></tr>
             ) : (
               rows.map((d, idx) => {
                 const key = `${d.conta}|${d.ativo}|${idx}`;
@@ -244,6 +253,18 @@ export default function OpcoesTab() {
                     <td><span className={`pill ${mCls}`}>{d.moneyness || '—'}</span></td>
                     <td><span className="pill pill-venc">{d.vencimento}</span></td>
                     <td><span className="pill pill-squad">{d.squad}</span></td>
+                    <td>
+                      <span
+                        className="pill"
+                        style={
+                          (d.mesa || 'Mesa') === 'NOK'
+                            ? { background: '#FFE4E6', color: '#BE123C' }
+                            : { background: '#EEF2FF', color: '#4338CA' }
+                        }
+                      >
+                        {d.mesa || 'Mesa'}
+                      </span>
+                    </td>
                   </tr>
                 );
               })
