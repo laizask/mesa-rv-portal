@@ -312,41 +312,41 @@ export default function EnviosTab() {
     const FONT_STACK = "'Segoe UI', 'Nunito', 'Quicksand', 'Trebuchet MS', Arial, sans-serif";
 
     const wrapEmailHtml = (titulo: string, subtituloHtml: string, tabelaHtml: string) =>
-      `<div style="background-color: #f4f6fb; padding: 24px 12px; font-family: ${FONT_STACK}; color: #1e293b;">` +
-      `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 920px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden; font-family: ${FONT_STACK};">` +
-      `<tr><td style="background-color: #3730a3; padding: 20px 24px; color: #ffffff;">` +
-      `<div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #c7d2fe; margin-bottom: 4px;">Mesa RV • Libra Investimentos</div>` +
-      `<div style="font-size: 19px; font-weight: 700; line-height: 1.3;">${escapeHtml(titulo)}</div>` +
+      `<div style="background-color: #f8fafc; padding: 24px 12px; font-family: ${FONT_STACK}; color: #1e293b;">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 920px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; font-family: ${FONT_STACK};">` +
+      `<tr><td style="background-color: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 18px 24px;">` +
+      `<div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #64748b; margin-bottom: 4px;">Mesa RV • Libra Investimentos</div>` +
+      `<div style="font-size: 18px; font-weight: 700; line-height: 1.3; color: #0f172a;">${escapeHtml(titulo)}</div>` +
       `</td></tr>` +
-      `<tr><td style="padding: 20px 24px 8px; font-size: 14px; line-height: 1.5; color: #334155;">${subtituloHtml}</td></tr>` +
+      `<tr><td style="padding: 18px 24px 8px; font-size: 14px; line-height: 1.5; color: #334155;">${subtituloHtml}</td></tr>` +
       `<tr><td style="padding: 8px 24px 22px;">${tabelaHtml}</td></tr>` +
       `<tr><td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 12px 24px; font-size: 11px; color: #64748b;">` +
-      `Relatório gerado automaticamente pelo Portal Mesa RV • Por favor, verificar retorno junto aos clientes listados.` +
+      `Relatório gerado pelo Portal Mesa RV • Por favor, verificar retorno junto aos clientes listados.` +
       `</td></tr></table></div>`;
 
     const buildTable = (lista: EnvioItem[], incluirAssessor: boolean) => {
       let html =
         `<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; width: 100%; font-family: ${FONT_STACK}; font-size: 12.5px; color: #1e293b; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">` +
-        `<thead><tr style="background-color: #eef2ff; text-align: left; color: #312e81;">` +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Data / Hora</th>` +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Conta</th>` +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Cliente</th>` +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">E-mail Cliente</th>` +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Assunto</th>` +
-        (incluirAssessor ? `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Assessor</th>` : '') +
-        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe; text-align: center;">Sem Resposta</th>` +
+        `<thead><tr style="background-color: #f8fafc; text-align: left; color: #475569;">` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Data / Hora</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Conta</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Cliente</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">E-mail Cliente</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Assunto</th>` +
+        (incluirAssessor ? `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Assessor</th>` : '') +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 1px solid #e2e8f0; text-align: center;">Sem Resposta</th>` +
         `</tr></thead><tbody>`;
       lista.forEach((d, idx) => {
         const bg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
         html +=
           `<tr style="background-color: ${bg};">` +
           `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; color: #475569;">${escapeHtml(d.horario)}</td>` +
-          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;"><span style="display: inline-block; background-color: #eef2ff; color: #3730a3; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(d.conta_cliente)}</span></td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;"><span style="display: inline-block; background-color: #f1f5f9; color: #0f172a; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(d.conta_cliente)}</span></td>` +
           `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #0f172a;">${escapeHtml(d.nome_cliente)}</td>` +
           `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #2563eb;">${escapeHtml(d.email_cliente)}</td>` +
           `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #334155;">${escapeHtml(d.assunto)}</td>` +
           (incluirAssessor ? `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #475569; font-weight: 600;">${escapeHtml(d.nome_assessor)}</td>` : '') +
-          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: center; white-space: nowrap;"><span style="display: inline-block; background-color: #ffe4e6; color: #be123c; font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(formatarAtraso(d.data_iso))}</span></td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: center; white-space: nowrap;"><span style="display: inline-block; background-color: #fef2f2; color: #dc2626; font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(formatarAtraso(d.data_iso))}</span></td>` +
           `</tr>`;
       });
       html += `</tbody></table>`;
