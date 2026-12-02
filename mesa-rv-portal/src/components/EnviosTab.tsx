@@ -309,41 +309,61 @@ export default function EnviosTab() {
           : `${formatData(dIni)} a ${formatData(dFim)}`
         : 'Período filtrado';
 
+    const FONT_STACK = "'Segoe UI', 'Nunito', 'Quicksand', 'Trebuchet MS', Arial, sans-serif";
+
+    const wrapEmailHtml = (titulo: string, subtituloHtml: string, tabelaHtml: string) =>
+      `<div style="background-color: #f4f6fb; padding: 24px 12px; font-family: ${FONT_STACK}; color: #1e293b;">` +
+      `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 920px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden; font-family: ${FONT_STACK};">` +
+      `<tr><td style="background-color: #3730a3; padding: 20px 24px; color: #ffffff;">` +
+      `<div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #c7d2fe; margin-bottom: 4px;">Mesa RV • Libra Investimentos</div>` +
+      `<div style="font-size: 19px; font-weight: 700; line-height: 1.3;">${escapeHtml(titulo)}</div>` +
+      `</td></tr>` +
+      `<tr><td style="padding: 20px 24px 8px; font-size: 14px; line-height: 1.5; color: #334155;">${subtituloHtml}</td></tr>` +
+      `<tr><td style="padding: 8px 24px 22px;">${tabelaHtml}</td></tr>` +
+      `<tr><td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 12px 24px; font-size: 11px; color: #64748b;">` +
+      `Relatório gerado automaticamente pelo Portal Mesa RV • Por favor, verificar retorno junto aos clientes listados.` +
+      `</td></tr></table></div>`;
+
     const buildTable = (lista: EnvioItem[], incluirAssessor: boolean) => {
       let html =
-        `<table style="border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 12px; color: #333;">` +
-        `<thead><tr style="background-color: #f4f4f4; text-align: left;">` +
-        `<th style="border: 1px solid #ddd; padding: 6px;">Data / Hora</th>` +
-        `<th style="border: 1px solid #ddd; padding: 6px;">Conta</th>` +
-        `<th style="border: 1px solid #ddd; padding: 6px;">Cliente</th>` +
-        `<th style="border: 1px solid #ddd; padding: 6px;">E-mail Cliente</th>` +
-        `<th style="border: 1px solid #ddd; padding: 6px;">Assunto</th>` +
-        (incluirAssessor ? `<th style="border: 1px solid #ddd; padding: 6px;">Assessor</th>` : '') +
-        `<th style="border: 1px solid #ddd; padding: 6px;">Sem Resposta</th>` +
+        `<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse; width: 100%; font-family: ${FONT_STACK}; font-size: 12.5px; color: #1e293b; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">` +
+        `<thead><tr style="background-color: #eef2ff; text-align: left; color: #312e81;">` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Data / Hora</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Conta</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Cliente</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">E-mail Cliente</th>` +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Assunto</th>` +
+        (incluirAssessor ? `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe;">Assessor</th>` : '') +
+        `<th style="padding: 10px 10px; font-weight: 700; border-bottom: 2px solid #c7d2fe; text-align: center;">Sem Resposta</th>` +
         `</tr></thead><tbody>`;
-      for (const d of lista) {
+      lista.forEach((d, idx) => {
+        const bg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
         html +=
-          `<tr>` +
-          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.horario)}</td>` +
-          `<td style="border: 1px solid #ddd; padding: 6px;"><b>${escapeHtml(d.conta_cliente)}</b></td>` +
-          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.nome_cliente)}</td>` +
-          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.email_cliente)}</td>` +
-          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.assunto)}</td>` +
-          (incluirAssessor ? `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.nome_assessor)}</td>` : '') +
-          `<td style="border: 1px solid #ddd; padding: 6px; color: #be123c; font-weight: bold;">${escapeHtml(formatarAtraso(d.data_iso))}</td>` +
+          `<tr style="background-color: ${bg};">` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; color: #475569;">${escapeHtml(d.horario)}</td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;"><span style="display: inline-block; background-color: #eef2ff; color: #3730a3; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(d.conta_cliente)}</span></td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; font-weight: 600; color: #0f172a;">${escapeHtml(d.nome_cliente)}</td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #2563eb;">${escapeHtml(d.email_cliente)}</td>` +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #334155;">${escapeHtml(d.assunto)}</td>` +
+          (incluirAssessor ? `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; color: #475569; font-weight: 600;">${escapeHtml(d.nome_assessor)}</td>` : '') +
+          `<td style="padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: center; white-space: nowrap;"><span style="display: inline-block; background-color: #ffe4e6; color: #be123c; font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 11.5px;">${escapeHtml(formatarAtraso(d.data_iso))}</span></td>` +
           `</tr>`;
-      }
-      html += `</tbody></table><br>`;
+      });
+      html += `</tbody></table>`;
       return html;
     };
 
     if (relModo === 'consolidado') {
       const dest = relTeste ? EMAIL_TESTE : relDestino.trim();
       if (!dest || !dest.includes('@')) return [];
-      const htmlBody =
-        `<p>Olá,</p>` +
-        `<p>Seguem os <b>${semRespostaBase.length}</b> envio(s) <b>sem resposta</b> de cliente no período <b>${escapeHtml(periodoTxt)}</b>:</p>` +
-        buildTable(semRespostaBase, true);
+      const subtitulo =
+        `<p style="margin: 0 0 8px;">Olá,</p>` +
+        `<p style="margin: 0;">Seguem os <b>${semRespostaBase.length}</b> envio(s) <b>sem resposta de cliente</b> no período <b>${escapeHtml(periodoTxt)}</b>:</p>`;
+      const htmlBody = wrapEmailHtml(
+        `Clientes Sem Resposta (${periodoTxt})`,
+        subtitulo,
+        buildTable(semRespostaBase, true)
+      );
       return [
         {
           email: dest,
@@ -378,10 +398,14 @@ export default function EnviosTab() {
     for (const grupo of mapa.values()) {
       const dest = relTeste ? EMAIL_TESTE : grupo.email;
       if (!dest) continue;
-      const htmlBody =
-        `<p>Olá, <b>${escapeHtml(grupo.nome)}</b>,</p>` +
-        `<p>Seguem os <b>${grupo.lista.length}</b> e-mail(s) enviado(s) no período <b>${escapeHtml(periodoTxt)}</b> que ainda estão <b>sem resposta do cliente</b>:</p>` +
-        buildTable(grupo.lista, false);
+      const subtitulo =
+        `<p style="margin: 0 0 8px;">Olá, <b>${escapeHtml(grupo.nome)}</b>,</p>` +
+        `<p style="margin: 0;">Seguem os <b>${grupo.lista.length}</b> e-mail(s) enviado(s) no período <b>${escapeHtml(periodoTxt)}</b> que ainda estão <b>sem resposta do cliente</b>:</p>`;
+      const htmlBody = wrapEmailHtml(
+        `Clientes Sem Resposta • ${grupo.nome}`,
+        subtitulo,
+        buildTable(grupo.lista, false)
+      );
       saida.push({
         email: dest,
         nome: grupo.nome,
