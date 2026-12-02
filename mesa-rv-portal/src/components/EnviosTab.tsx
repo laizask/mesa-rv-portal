@@ -24,6 +24,45 @@ const TAG_STYLES: Record<string, { bg: string; txt: string; bdr: string; dot: st
 };
 
 const diaSP = (dt: Date) => dt.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const EMAIL_TESTE = 'laiza.barbosa@librainvestimentos.com.br';
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatarAtraso(dataIso: string): string {
+  if (!dataIso) return '—';
+  const diffMs = Date.now() - new Date(dataIso).getTime();
+  if (isNaN(diffMs) || diffMs < 0) return '—';
+  const totalMin = Math.floor(diffMs / 60000);
+  if (totalMin < 60) return `há ${totalMin}min`;
+  const totalHoras = Math.floor(totalMin / 60);
+  if (totalHoras < 24) return `há ${totalHoras}h`;
+  const dias = Math.floor(totalHoras / 24);
+  const horasRest = totalHoras % 24;
+  return horasRest > 0 ? `há ${dias}d ${horasRest}h` : `há ${dias}d`;
+}
+
+function extrairEmailAssessor(d: EnvioItem, nomeAlvo: string): string | null {
+  const lista = String(d.email_assessor || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.includes('@'));
+  if (lista.length === 0) return null;
+  if (lista.length === 1) return lista[0];
+  const tokens = nomeAlvo
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3);
+  const match = lista.find((em) => tokens.some((t) => em.includes(t)));
+  return match || lista[0];
+}
 
 export default function EnviosTab() {
   const [items, setItems] = useState<EnvioItem[]>([]);
@@ -31,6 +70,13 @@ export default function EnviosTab() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+
+  const [relModalOpen, setRelModalOpen] = useState(false);
+  const [relModo, setRelModo] = useState<'assessores' | 'consolidado'>('assessores');
+  const [relDestino, setRelDestino] = useState(EMAIL_TESTE);
+  const [relTeste, setRelTeste] = useState(false);
+  const [sendingRel, setSendingRel] = useState(false);
 
   const [q, setQ] = useState('');
   const [fPeriodo, setFPeriodo] = useState('ALL');
@@ -245,6 +291,139 @@ export default function EnviosTab() {
     ? assessores.filter((a) => a.toLowerCase().includes(assSearch.toLowerCase().trim()))
     : assessores;
 
+  const semRespostaBase = useMemo(
+    () => base.filter((d) => d.grupo_status === 'Sem Resposta'),
+    [base]
+  );
+
+  const relatorioEmails = useMemo(() => {
+    if (!relModalOpen || semRespostaBase.length === 0) return [];
+    const formatData = (iso: string) => {
+      const p = iso.split('-');
+      return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+    };
+    const periodoTxt =
+      dIni && dFim
+        ? dIni === dFim
+          ? formatData(dIni)
+          : `${formatData(dIni)} a ${formatData(dFim)}`
+        : 'Período filtrado';
+
+    const buildTable = (lista: EnvioItem[], incluirAssessor: boolean) => {
+      let html =
+        `<table style="border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 12px; color: #333;">` +
+        `<thead><tr style="background-color: #f4f4f4; text-align: left;">` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Data / Hora</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Conta</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Cliente</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">E-mail Cliente</th>` +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Assunto</th>` +
+        (incluirAssessor ? `<th style="border: 1px solid #ddd; padding: 6px;">Assessor</th>` : '') +
+        `<th style="border: 1px solid #ddd; padding: 6px;">Sem Resposta</th>` +
+        `</tr></thead><tbody>`;
+      for (const d of lista) {
+        html +=
+          `<tr>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.horario)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;"><b>${escapeHtml(d.conta_cliente)}</b></td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.nome_cliente)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.email_cliente)}</td>` +
+          `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.assunto)}</td>` +
+          (incluirAssessor ? `<td style="border: 1px solid #ddd; padding: 6px;">${escapeHtml(d.nome_assessor)}</td>` : '') +
+          `<td style="border: 1px solid #ddd; padding: 6px; color: #be123c; font-weight: bold;">${escapeHtml(formatarAtraso(d.data_iso))}</td>` +
+          `</tr>`;
+      }
+      html += `</tbody></table><br>`;
+      return html;
+    };
+
+    if (relModo === 'consolidado') {
+      const dest = relTeste ? EMAIL_TESTE : relDestino.trim();
+      if (!dest || !dest.includes('@')) return [];
+      const htmlBody =
+        `<p>Olá,</p>` +
+        `<p>Seguem os <b>${semRespostaBase.length}</b> envio(s) <b>sem resposta</b> de cliente no período <b>${escapeHtml(periodoTxt)}</b>:</p>` +
+        buildTable(semRespostaBase, true);
+      return [
+        {
+          email: dest,
+          nome: 'Consolidado',
+          count: semRespostaBase.length,
+          subject: `[Mesa RV] Clientes sem resposta (${periodoTxt}) - ${semRespostaBase.length} pendência(s)`,
+          htmlBody,
+        },
+      ];
+    }
+
+    const selSet = new Set(selectedAss);
+    const mapa = new Map<string, { nome: string; email: string | null; lista: EnvioItem[] }>();
+    for (const d of semRespostaBase) {
+      const listaAss =
+        Array.isArray(d.assessores_individuais) && d.assessores_individuais.length > 0
+          ? d.assessores_individuais
+          : [d.nome_assessor || 'Sem Assessor (CC)'];
+      for (const assNome of listaAss) {
+        if (selSet.size > 0 && !selSet.has(assNome)) continue;
+        const emailAss = extrairEmailAssessor(d, assNome);
+        if (!mapa.has(assNome)) {
+          mapa.set(assNome, { nome: assNome, email: emailAss, lista: [] });
+        }
+        const entry = mapa.get(assNome)!;
+        if (!entry.email && emailAss) entry.email = emailAss;
+        entry.lista.push(d);
+      }
+    }
+
+    const saida: { email: string; nome: string; count: number; subject: string; htmlBody: string }[] = [];
+    for (const grupo of mapa.values()) {
+      const dest = relTeste ? EMAIL_TESTE : grupo.email;
+      if (!dest) continue;
+      const htmlBody =
+        `<p>Olá, <b>${escapeHtml(grupo.nome)}</b>,</p>` +
+        `<p>Seguem os <b>${grupo.lista.length}</b> e-mail(s) enviado(s) no período <b>${escapeHtml(periodoTxt)}</b> que ainda estão <b>sem resposta do cliente</b>:</p>` +
+        buildTable(grupo.lista, false);
+      saida.push({
+        email: dest,
+        nome: grupo.nome,
+        count: grupo.lista.length,
+        subject: `[Mesa RV] Clientes sem resposta - ${grupo.nome} (${periodoTxt})`,
+        htmlBody,
+      });
+    }
+    return saida;
+  }, [relModalOpen, semRespostaBase, relModo, relDestino, relTeste, dIni, dFim, selectedAss]);
+
+  async function dispararRelatorio() {
+    if (relatorioEmails.length === 0) return;
+    setSendingRel(true);
+    setErro(null);
+    setSucesso(null);
+    try {
+      const res = await fetch('/api/envios/relatorio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emails: relatorioEmails.map(({ email, nome, subject, htmlBody }) => ({
+            email,
+            squadName: nome,
+            subject,
+            htmlBody,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro ao enviar relatório');
+      setRelModalOpen(false);
+      setSucesso(
+        `Relatório enviado: ${data.sent || relatorioEmails.length} e-mail(s) disparado(s) via Outlook${relTeste ? ' (Modo Teste)' : ''}!`
+      );
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao enviar relatório');
+    } finally {
+      setSendingRel(false);
+    }
+  }
+
   return (
     <div className="main-shell">
       <div className="topbar">
@@ -259,6 +438,18 @@ export default function EnviosTab() {
           <button className="btn-pill btn-sync" onClick={sincronizar} disabled={syncing}>
             {syncing ? 'Sincronizando Outlook...' : 'Sincronizar Outlook'}
           </button>
+          <button
+            className="btn-pill"
+            onClick={() => {
+              setErro(null);
+              setSucesso(null);
+              setRelModalOpen(true);
+            }}
+            disabled={semRespostaBase.length === 0}
+            style={{ background: '#059669', color: '#fff', border: 'none' }}
+          >
+            Relatório Sem Resposta
+          </button>
           <button className="btn-pill btn-csv" onClick={exportCSV}>
             Exportar CSV
           </button>
@@ -268,6 +459,11 @@ export default function EnviosTab() {
       {erro && (
         <div style={{ marginBottom: 10, padding: '8px 14px', borderRadius: 12, background: '#FFE4E6', color: '#BE123C', fontSize: '.8rem', fontWeight: 600 }}>
           {erro}
+        </div>
+      )}
+      {sucesso && (
+        <div style={{ marginBottom: 10, padding: '8px 14px', borderRadius: 12, background: '#DCFCE7', color: '#166534', fontSize: '.8rem', fontWeight: 600 }}>
+          {sucesso}
         </div>
       )}
 
@@ -571,6 +767,111 @@ export default function EnviosTab() {
           </tbody>
         </table>
       </div>
+
+      {relModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 50,
+            padding: 16,
+          }}
+          onClick={() => !sendingRel && setRelModalOpen(false)}
+        >
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: 18,
+              padding: 22,
+              width: '100%',
+              maxWidth: 540,
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.18)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
+              Enviar Relatório de Clientes Sem Resposta
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: '.78rem', color: '#64748b' }}>
+              Usando os filtros da tela: <b>{semRespostaBase.length}</b> envio(s) sem resposta{' '}
+              {selectedAss.length > 0 ? `(${selectedAss.join(', ')})` : '(todos os assessores)'}.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: relModo === 'consolidado' ? '1fr 1fr' : '1fr', gap: 10, marginBottom: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                  Modo de Envio
+                </label>
+                <select className="inp" style={{ width: '100%' }} value={relModo} onChange={(e) => setRelModo(e.target.value as typeof relModo)}>
+                  <option value="assessores">Enviar para cada Assessor (e-mail do CC)</option>
+                  <option value="consolidado">Consolidado para 1 e-mail</option>
+                </select>
+              </div>
+              {relModo === 'consolidado' && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '.75rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                    Destinatário
+                  </label>
+                  <input
+                    className="inp"
+                    style={{ width: '100%' }}
+                    value={relDestino}
+                    onChange={(e) => setRelDestino(e.target.value)}
+                    placeholder="email@librainvestimentos.com.br"
+                  />
+                </div>
+              )}
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.82rem', fontWeight: 600, color: '#334155', marginBottom: 14, cursor: 'pointer' }}>
+              <input type="checkbox" checked={relTeste} onChange={(e) => setRelTeste(e.target.checked)} />
+              Modo Teste (enviar tudo apenas para {EMAIL_TESTE})
+            </label>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 12px', marginBottom: 16, fontSize: '.78rem', color: '#334155', maxHeight: 160, overflowY: 'auto' }}>
+              {relatorioEmails.length === 0 ? (
+                <span style={{ color: '#be123c', fontWeight: 600 }}>Nenhum destinatário válido encontrado para os filtros atuais.</span>
+              ) : (
+                <>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                    {relatorioEmails.length} e-mail(s) pronto(s) para envio:
+                  </div>
+                  {relatorioEmails.map((e) => (
+                    <div key={e.nome} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' }}>
+                      <span><b>{e.nome}</b> ({e.count} pend.)</span>
+                      <span style={{ color: '#64748b' }}>{e.email}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn-clear" onClick={() => setRelModalOpen(false)} disabled={sendingRel}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-pill"
+                onClick={dispararRelatorio}
+                disabled={sendingRel || relatorioEmails.length === 0}
+                style={{
+                  background: relatorioEmails.length === 0 ? '#94a3b8' : '#059669',
+                  color: '#fff',
+                  border: 'none',
+                  cursor: relatorioEmails.length === 0 ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {sendingRel ? 'Enviando...' : `Disparar ${relatorioEmails.length} E-mail(s)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
