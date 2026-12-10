@@ -36,6 +36,19 @@ function classeAtivo(ativo: string): string {
   return 'ativo-DEF';
 }
 
+function parseMultiSearch(raw: string): string[] {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return [];
+  if (/[,;\n]/.test(trimmed)) {
+    return trimmed.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length > 1 && parts.every((p) => /\d/.test(p))) {
+    return parts;
+  }
+  return [trimmed];
+}
+
 export default function FuturosTab() {
   const [items, setItems] = useState<FuturoItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -43,6 +56,7 @@ export default function FuturosTab() {
   const [syncing, setSyncing] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const [q, setQ] = useState('');
   const [fVenc, setFVenc] = useState('');
   const [fAss, setFAss] = useState('');
   const [fSq, setFSq] = useState('');
@@ -119,18 +133,21 @@ export default function FuturosTab() {
     [validos]
   );
 
-  const filtrados = useMemo(
-    () =>
-      validos.filter(
-        (d) =>
-          (!fAss || d.assessor === fAss) &&
-          (!fSq || d.squad === fSq) &&
-          (!fAt || d.ativo === fAt) &&
-          (!fVenc || fmtVenc(d.vencimento) === fVenc) &&
-          (!fAcao || d.acao === fAcao)
-      ),
-    [validos, fAss, fSq, fAt, fVenc, fAcao]
-  );
+  const filtrados = useMemo(() => {
+    const qTokens = parseMultiSearch(q);
+    return validos.filter((d) => {
+      if (fAss && d.assessor !== fAss) return false;
+      if (fSq && d.squad !== fSq) return false;
+      if (fAt && d.ativo !== fAt) return false;
+      if (fVenc && fmtVenc(d.vencimento) !== fVenc) return false;
+      if (fAcao && d.acao !== fAcao) return false;
+      if (qTokens.length > 0) {
+        const hay = `${d.conta} ${d.cliente} ${d.ativo} ${d.assessor} ${d.squad}`.toLowerCase();
+        if (!qTokens.some((tok) => hay.includes(tok))) return false;
+      }
+      return true;
+    });
+  }, [validos, q, fAss, fSq, fAt, fVenc, fAcao]);
 
   const ativos = useMemo(() => filtrados.filter((d) => Number(d.quantidade) !== 0), [filtrados]);
   const zerados = useMemo(() => filtrados.filter((d) => Number(d.quantidade) === 0), [filtrados]);
@@ -225,6 +242,13 @@ export default function FuturosTab() {
 
       <div className="filters-bar">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <input
+            className="inp"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar contas (ex: 4122171, 1248605) ou cliente..."
+            style={{ minWidth: 230, flex: 1 }}
+          />
           <select className="inp" value={fVenc} onChange={(e) => setFVenc(e.target.value)}>
             <option value="">Vencimento: Mais próximos</option>
             {vencimentos.map((v) => (

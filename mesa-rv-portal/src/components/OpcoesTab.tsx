@@ -42,6 +42,19 @@ function escapeHtml(val: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+function parseMultiSearch(raw: string, splitSpaces = false): string[] {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return [];
+  if (splitSpaces || /[,;\n]/.test(trimmed)) {
+    return trimmed.split(splitSpaces ? /[,;\n\s]+/ : /[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length > 1 && parts.every((p) => /\d/.test(p))) {
+    return parts;
+  }
+  return [trimmed];
+}
+
 export default function OpcoesTab() {
   const [items, setItems] = useState<OpcaoItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -59,6 +72,7 @@ export default function OpcoesTab() {
   const [sendingEmail, setSendingEmail] = useState(false);
 
   const [q, setQ] = useState('');
+  const [fAtivo, setFAtivo] = useState('');
   const [fVenc, setFVenc] = useState('');
   const [fSquad, setFSquad] = useState('');
   const [fAai, setFAai] = useState('');
@@ -116,7 +130,8 @@ export default function OpcoesTab() {
   );
 
   const rows = useMemo(() => {
-    const qLow = q.toLowerCase().trim();
+    const qTokens = parseMultiSearch(q);
+    const ativoTokens = parseMultiSearch(fAtivo, true);
     const filtered = items.filter((d) => {
       if (fVenc && d.vencimento !== fVenc) return false;
       if (fSquad && d.squad !== fSquad) return false;
@@ -128,9 +143,13 @@ export default function OpcoesTab() {
         if (fMoney === 'ITM' && d.moneynessNum >= 0) return false;
         if (fMoney !== 'ITM' && d.moneynessNum >= parseFloat(fMoney)) return false;
       }
-      if (qLow) {
+      if (ativoTokens.length > 0) {
+        const atLow = d.ativo.toLowerCase();
+        if (!ativoTokens.some((tok) => atLow.includes(tok))) return false;
+      }
+      if (qTokens.length > 0) {
         const hay = `${d.conta} ${d.cliente} ${d.ativo} ${d.aai} ${d.squad}`.toLowerCase();
-        if (!hay.includes(qLow)) return false;
+        if (!qTokens.some((tok) => hay.includes(tok))) return false;
       }
       return true;
     });
@@ -147,7 +166,7 @@ export default function OpcoesTab() {
         'pt-BR'
       ) * dirOrdem;
     });
-  }, [items, q, fVenc, fSquad, fAai, fTipo, fMesa, fMoney, campoOrdem, dirOrdem]);
+  }, [items, q, fAtivo, fVenc, fSquad, fAai, fTipo, fMesa, fMoney, campoOrdem, dirOrdem]);
 
   function ordenar(campo: string) {
     if (campoOrdem === campo) setDirOrdem((d) => d * -1);
@@ -159,6 +178,7 @@ export default function OpcoesTab() {
 
   function resetFiltros() {
     setQ('');
+    setFAtivo('');
     setFVenc('');
     setFSquad('');
     setFAai('');
@@ -373,8 +393,15 @@ export default function OpcoesTab() {
           className="inp"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar por conta, cliente, ativo ou AAI..."
-          style={{ flex: 1, minWidth: 200 }}
+          placeholder="Buscar contas (ex: 5552142, 4127851), cliente ou AAI..."
+          style={{ flex: 1, minWidth: 210 }}
+        />
+        <input
+          className="inp"
+          value={fAtivo}
+          onChange={(e) => setFAtivo(e.target.value)}
+          placeholder="Ativo (ex: BOVA, PETR)"
+          style={{ width: 165 }}
         />
         <select className="inp" value={fVenc} onChange={(e) => setFVenc(e.target.value)}>
           <option value="">Vencimento: Todos</option>

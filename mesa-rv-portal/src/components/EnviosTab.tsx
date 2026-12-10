@@ -34,6 +34,19 @@ function escapeHtml(val: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+function parseMultiSearch(raw: string): string[] {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return [];
+  if (/[,;\n]/.test(trimmed)) {
+    return trimmed.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  if (parts.length > 1 && parts.every((p) => /\d/.test(p))) {
+    return parts;
+  }
+  return [trimmed];
+}
+
 function formatarAtraso(dataIso: string): string {
   if (!dataIso) return '—';
   const diffMs = Date.now() - new Date(dataIso).getTime();
@@ -193,7 +206,7 @@ export default function EnviosTab() {
   }, [items]);
 
   const base = useMemo(() => {
-    const qLow = q.toLowerCase().trim();
+    const qTokens = parseMultiSearch(q);
     const selSet = new Set(selectedAss);
     return items.filter((d) => {
       if ((dIni || dFim) && d.data_iso) {
@@ -210,9 +223,9 @@ export default function EnviosTab() {
         const idadeMs = d.data_iso ? Date.now() - new Date(d.data_iso).getTime() : 0;
         if (d.tags.length > 0 || idadeMs < 7200000) return false;
       }
-      if (qLow) {
+      if (qTokens.length > 0) {
         const hay = `${d.conta_cliente} ${d.nome_cliente} ${d.email_cliente} ${d.assunto} ${d.nome_assessor} ${d.tags.join(' ')}`.toLowerCase();
-        if (!hay.includes(qLow)) return false;
+        if (!qTokens.some((tok) => hay.includes(tok))) return false;
       }
       return true;
     });
