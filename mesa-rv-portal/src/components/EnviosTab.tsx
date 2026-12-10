@@ -224,7 +224,7 @@ export default function EnviosTab() {
         if (d.tags.length > 0 || idadeMs < 7200000) return false;
       }
       if (qTokens.length > 0) {
-        const hay = `${d.conta_cliente} ${d.nome_cliente} ${d.email_cliente} ${d.assunto} ${d.nome_assessor} ${d.tags.join(' ')}`.toLowerCase();
+        const hay = `${d.conta_cliente} ${d.nome_cliente} ${d.email_cliente} ${d.assunto} ${d.nome_assessor} ${d.tags.join(' ')} ${d.corpo_email || ''}`.toLowerCase();
         if (!qTokens.some((tok) => hay.includes(tok))) return false;
       }
       return true;
